@@ -109,7 +109,7 @@ O dashboard **Observabilidade API FastAPI** possui três painéis, todos com vis
 | Taxa de Erros 5xx | `sum(rate(http_requests_total{status_code=~"5.."}[1m]))` | req/s |
 | Latência Média de Resposta | `sum(rate(http_request_duration_seconds_sum[1m])) / clamp_min(sum(rate(http_request_duration_seconds_count[1m])), 1e-9)` | segundos |
 
-![Dashboard](docs/dashboard.png)
+[Dashboard](docs/dashboard.png)
 
 O JSON do dashboard está em `docs/dashboard.json` (Grafana: *Dashboards → Import*).
 
