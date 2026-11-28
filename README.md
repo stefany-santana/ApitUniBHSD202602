@@ -1,21 +1,134 @@
 # Projeto A4 - API com Arquitetura em Camadas, FastAPI e Nginx
 
 ## Integrante da Equipe
-* [Stéfany Soares Santana]
 
----
+- Stéfany Soares Santana
 
-## 📂 Arquitetura do Projeto
-- `app/main.py`: Ponto de entrada, middlewares e registro de rotas.
-- `app/core/`: Infraestrutura central e conexão SQLite (`database.py`)[cite: 3].
-- `app/schemas/`: Contratos de dados e modelos Pydantic (`models.py`)[cite: 3].
-- `app/repositories/`: Camada de acesso a dados (CRUD isolado)[cite: 3].
-- `app/api/routes/`: Controladores modulares e endpoints (`@router`)[cite: 3].
+## Arquitetura do Projeto
 
----
+- `app/main.py`: ponto de entrada, middlewares e registro de rotas.
+- `app/core/`: infraestrutura central, conexão SQLite (`database.py`) e observabilidade (`observability.py`).
+- `app/schemas/`: contratos de dados e modelos Pydantic (`models.py`).
+- `app/repositories/`: camada de acesso a dados (CRUD isolado).
+- `app/api/routes/`: controladores modulares e endpoints (`@router`).
+- `app/docker-compose.yml`: orquestração do Prometheus e do Grafana.
+- `app/prometheus.yml`: configuração de coleta do Prometheus.
 
 ## Como Executar a Aplicação (FastAPI)
-1. Instale as dependências do projeto.
-2. Inicie o servidor Uvicorn apontando para o módulo principal:
-   ```bash
-   uvicorn app.main:app --reload
+
+1. Instale as dependências do projeto:
+
+```bash
+pip install -r requirements.txt
+```
+
+2. Inicie o servidor Uvicorn a partir da raiz do projeto:
+
+```bash
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+A documentação interativa fica em `http://localhost:8000/docs`.
+
+## Observabilidade (Prometheus + Grafana + Loguru)
+
+### Arquitetura
+
+```
+FastAPI (/metrics) ──scrape a cada 5s──> Prometheus (:9090) ──data source──> Grafana (:3000)
+      │
+      └── logs com Loguru (pasta logs/)
+```
+
+| Componente | Função | Porta |
+|---|---|---|
+| FastAPI | Expõe as métricas em `/metrics` e gera logs | 8000 |
+| Prometheus | Coleta e armazena as métricas | 9090 |
+| Grafana | Visualização em dashboard | 3000 |
+
+O Prometheus e o Grafana rodam em containers Docker (`app/docker-compose.yml`). A API roda diretamente no Codespace, e o Prometheus a acessa via `host.docker.internal:8000`.
+
+### Etapa 1: Instrumentação da API
+
+O arquivo `app/core/observability.py` contém um middleware (`ObservabilityMiddleware`) que, a cada requisição:
+
+- registra uma entrada de log com o **Loguru** (método, rota, status e tempo de resposta);
+- atualiza as métricas do **prometheus_client**.
+
+O endpoint `GET /metrics` é registrado em `app/main.py`.
+
+**Métricas expostas:**
+
+| Métrica | Tipo | Labels | Descrição |
+|---|---|---|---|
+| `http_requests_total` | Counter | `endpoint`, `method`, `status_code` | Total de requisições HTTP recebidas |
+| `http_request_duration_seconds` | Histogram | `endpoint`, `method`, `status_code` | Duração das requisições em segundos |
+
+Para gerar tráfego, erros 4xx e 5xx e latência variada, a API possui as rotas de exemplo em `app/api/routes/registros.py`:
+
+| Rota | Comportamento |
+|---|---|
+| `GET /registros` | Retorna 200 com atraso simulado |
+| `GET /registros/{id}` | Retorna 200 (ou 404 para `id=999`) |
+| `GET /erro` | Retorna 500 (erro simulado) |
+
+### Etapa 2: Orquestração do Prometheus e do Grafana
+
+Subir os containers:
+
+```bash
+docker compose -f app/docker-compose.yml up -d
+```
+
+- **Prometheus:** `http://localhost:9090` (verificar em *Status → Targets*; o job `fastapi_observability` deve estar `UP`).
+- **Grafana:** `http://localhost:3000`.
+- **Data source do Grafana:** Prometheus, com a URL `http://prometheus:9090`.
+
+Trecho do `prometheus.yml`:
+
+```yaml
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "fastapi_observability"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+```
+
+### Etapa 3: Dashboard com três painéis
+
+O dashboard **Observabilidade API FastAPI** possui três painéis, todos com visualização *Time series*:
+
+| Painel | Query PromQL | Unidade |
+|---|---|---|
+| Vazão (Throughput) | `sum(rate(http_requests_total[1m]))` | req/s |
+| Taxa de Erros 4xx | `sum(rate(http_requests_total{status_code=~"4.."}[1m]))` | req/s |
+| Taxa de Erros 5xx | `sum(rate(http_requests_total{status_code=~"5.."}[1m]))` | req/s |
+| Latência Média de Resposta | `sum(rate(http_request_duration_seconds_sum[1m])) / clamp_min(sum(rate(http_request_duration_seconds_count[1m])), 1e-9)` | segundos |
+
+![Dashboard](docs/dashboard.png)
+
+O JSON do dashboard está em `docs/dashboard.json` (Grafana: *Dashboards → Import*).
+
+### Como gerar tráfego para validar
+
+Com a API e os containers no ar, rode em outro terminal:
+
+```bash
+while true; do
+  curl -s -o /dev/null localhost:8000/registros
+  curl -s -o /dev/null localhost:8000/registros/1
+  curl -s -o /dev/null localhost:8000/registros/999
+  curl -s -o /dev/null localhost:8000/erro
+  sleep 0.5
+done
+```
+
+Isso gera requisições com sucesso (200), erros de cliente (404) e de servidor (500), populando os três painéis. Para parar, use `Ctrl + C`.
+
+### Uso de Inteligência Artificial
+
+Foi utilizada IA como guia para a instrumentação da API, a configuração do Prometheus e do Grafana, a depuração de erros e a construção das queries PromQL, conforme permitido no enunciado da atividade.
