@@ -132,3 +132,23 @@ Isso gera requisições com sucesso (200), erros de cliente (404) e de servidor 
 ### Uso de Inteligência Artificial
 
 Foi utilizada IA como guia para a instrumentação da API, a configuração do Prometheus e do Grafana, a depuração de erros e a construção das queries PromQL, conforme permitido no enunciado da atividade.
+
+### Observações sobre o dashboard (títulos e descrições dos painéis)
+
+Durante a construção do dashboard, foi identificado um problema na versão do Grafana utilizada no Codespace: ao **renomear um painel pelo editor de painéis (Edit panel)**, o Grafana recriava o painel e perdia a referência ao data source `prometheus`. O resultado era o gráfico desaparecer e o painel passar a exibir "No data", mesmo com a query correta e o Prometheus coletando normalmente.
+
+Esse comportamento foi diagnosticado da seguinte forma:
+
+1. Verificou-se que a API respondia (`/registros` com status 200) e que o endpoint `/metrics` expunha as métricas.
+2. Verificou-se no Prometheus que o target `host.docker.internal:8000/metrics` estava com status `UP` e que as queries retornavam valores (por exemplo, cerca de 6 req/s com tráfego gerado).
+3. Concluiu-se que a coleta funcionava e que o problema estava somente na referência do painel ao data source dentro do Grafana. Painéis criados pelo **Explore** (que usa a referência correta) funcionavam normalmente.
+
+**Solução adotada:** como alterar o título fazia o gráfico sumir, os painéis foram mantidos com o título gerado pelo Grafana (por exemplo, "New Panel") e a identificação de cada painel foi feita pelo campo **Description**, que explica o que cada um mostra e qual query utiliza. Isso não altera os dados, as queries nem o funcionamento do dashboard.
+
+| Painel | Descrição cadastrada no Grafana |
+|---|---|
+| Vazão (Throughput) | Número de requisições HTTP por segundo recebidas pela API (throughput). |
+| Taxa de Erros (4xx e 5xx) | Requisições por segundo com erro: 4xx (erro do cliente) e 5xx (erro do servidor). |
+| Latência Média de Resposta | Tempo médio de resposta da API em segundos (soma das durações / total de requisições). |
+
+Portanto, mesmo que o título exibido em algum painel seja diferente do enunciado, o conteúdo de cada painel corresponde ao solicitado: **vazão**, **taxa de erros (4xx e 5xx)** e **latência média de resposta**, conforme as queries PromQL listadas na tabela da Etapa 3.
